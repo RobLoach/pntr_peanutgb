@@ -89,6 +89,8 @@ PNTR_PEANUTGB_API void pntr_peanutgb_event(struct gb_s* gb, pntr_app_event* even
 #endif
 #include PNTR_PEANUTGB_PEANUT_GB_H
 
+#include <setjmp.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -104,6 +106,9 @@ typedef struct pntr_peanutgb_priv {
 	pntr_image* fb;
     enum gb_error_e error;
     int tickCounter;
+
+    /* Where to return to when Peanut-GB reports an error. */
+    jmp_buf errorJump;
 
     pntr_color palette[4];
 } pntr_peanutgb_priv;
@@ -149,7 +154,7 @@ void pntr_peanutgb_cart_ram_write(struct gb_s *gb, const uint_fast32_t addr, con
 }
 
 /**
- * Ignore all errors.
+ * Records the error and jumps back out of gb_run_frame(), as Peanut-GB expects this to never return.
  */
 void pntr_peanutgb_error(struct gb_s *gb, const enum gb_error_e gb_err, const uint16_t val) {
 	const char* gb_err_str[GB_INVALID_MAX] = {
@@ -167,9 +172,7 @@ void pntr_peanutgb_error(struct gb_s *gb, const enum gb_error_e gb_err, const ui
 	// fprintf(stderr, "Error %d occurred: %s\n. Exiting.\n",
 	// 		gb_err, gb_err_str[gb_err]);
 
-	/* Free memory and then exit. */
-	pntr_unload_memory(priv->cart_ram);
-	pntr_unload_memory(priv->rom);
+    longjmp(priv->errorJump, 1);
 }
 
 #ifdef ENABLE_LCD
@@ -270,7 +273,13 @@ PNTR_PEANUTGB_API bool pntr_update_peanutgb(struct gb_s* gb) {
     /* Execute CPU cycles until the screen has to be redrawn. */
     pntr_peanutgb_priv* priv = gb->direct.priv;
 
-    gb_run_frame(gb);
+    if (priv->error > 0) {
+        return false;
+    }
+
+    if (setjmp(priv->errorJump) == 0) {
+        gb_run_frame(gb);
+    }
 
     // RTC Timer
     if (priv->tickCounter++ > 60) {
