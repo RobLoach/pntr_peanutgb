@@ -68,6 +68,30 @@ PNTR_PEANUTGB_API void pntr_draw_peanutgb_scaled(pntr_image* dst, struct gb_s* g
 PNTR_PEANUTGB_API void pntr_peanutgb_set_palette(struct gb_s* gb, pntr_color col1, pntr_color col2, pntr_color col3, pntr_color col4);
 PNTR_PEANUTGB_API pntr_image* pntr_peanutgb_image(struct gb_s* gb);
 
+/**
+ * Gets the cartridge's battery-backed save RAM. The data remains owned by the emulator.
+ *
+ * @param size Where to store the size of the save data, in bytes.
+ *
+ * @return The save data, or NULL if the cartridge has no save RAM.
+ */
+PNTR_PEANUTGB_API void* pntr_peanutgb_save_data(struct gb_s* gb, unsigned int* size);
+
+/**
+ * Loads battery-backed save RAM, like from pntr_peanutgb_save_data(). Does not take ownership of the data.
+ */
+PNTR_PEANUTGB_API bool pntr_peanutgb_load_save_data(struct gb_s* gb, const void* data, unsigned int size);
+
+/**
+ * Saves the cartridge's battery-backed save RAM to the given file, like a .sav file.
+ */
+PNTR_PEANUTGB_API bool pntr_peanutgb_save_file(struct gb_s* gb, const char* fileName);
+
+/**
+ * Loads the cartridge's battery-backed save RAM from the given file, like a .sav file.
+ */
+PNTR_PEANUTGB_API bool pntr_peanutgb_load_save_file(struct gb_s* gb, const char* fileName);
+
 #ifdef PNTR_APP_API
 PNTR_PEANUTGB_API void pntr_peanutgb_event(struct gb_s* gb, pntr_app_event* event);
 #endif
@@ -324,6 +348,70 @@ PNTR_PEANUTGB_API bool pntr_update_peanutgb(struct gb_s* gb) {
     }
 
     return true;
+}
+
+PNTR_PEANUTGB_API void* pntr_peanutgb_save_data(struct gb_s* gb, unsigned int* size) {
+    if (size != NULL) {
+        *size = 0;
+    }
+
+    if (gb == NULL) {
+        return NULL;
+    }
+
+    pntr_peanutgb_priv* priv = gb->direct.priv;
+    if (priv->cart_ram == NULL || priv->cartRamSize == 0) {
+        return NULL;
+    }
+
+    if (size != NULL) {
+        *size = (unsigned int)priv->cartRamSize;
+    }
+
+    return priv->cart_ram;
+}
+
+PNTR_PEANUTGB_API bool pntr_peanutgb_load_save_data(struct gb_s* gb, const void* data, unsigned int size) {
+    if (gb == NULL || data == NULL || size == 0) {
+        return false;
+    }
+
+    pntr_peanutgb_priv* priv = gb->direct.priv;
+    if (priv->cart_ram == NULL || priv->cartRamSize == 0) {
+        return false;
+    }
+
+    // Some emulators append extra data, like the RTC, so only copy what fits.
+    memcpy(priv->cart_ram, data, size < priv->cartRamSize ? size : priv->cartRamSize);
+
+    return true;
+}
+
+PNTR_PEANUTGB_API bool pntr_peanutgb_save_file(struct gb_s* gb, const char* fileName) {
+    unsigned int size;
+    void* data = pntr_peanutgb_save_data(gb, &size);
+    if (data == NULL || fileName == NULL) {
+        return false;
+    }
+
+    return pntr_save_file(fileName, data, size);
+}
+
+PNTR_PEANUTGB_API bool pntr_peanutgb_load_save_file(struct gb_s* gb, const char* fileName) {
+    if (gb == NULL || fileName == NULL || pntr_peanutgb_save_data(gb, NULL) == NULL) {
+        return false;
+    }
+
+    unsigned int size = 0;
+    void* data = pntr_load_file(fileName, &size);
+    if (data == NULL) {
+        return false;
+    }
+
+    bool result = pntr_peanutgb_load_save_data(gb, data, size);
+    pntr_unload_file(data);
+
+    return result;
 }
 
 PNTR_PEANUTGB_API void pntr_unload_peanutgb(struct gb_s* gb) {

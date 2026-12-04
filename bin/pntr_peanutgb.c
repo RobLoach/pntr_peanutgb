@@ -10,13 +10,49 @@
 #define PNTR_PEANUTGB_IMPLEMENTATION
 #include "../pntr_peanutgb.h"
 
+#include <string.h>
+
 typedef struct AppData {
     struct gb_s* gb;
     pntr_font* font;
     const char* message;
+    char savePath[1024];
 } AppData;
 
-bool pntr_peanutgb_load_cart(pntr_app* app, void* fileData, unsigned int size) {
+/**
+ * Writes the battery save of the running game, if there is one.
+ */
+void pntr_peanutgb_save_cart(AppData* appData) {
+    if (appData->gb == NULL || appData->savePath[0] == '\0') {
+        return;
+    }
+
+    pntr_peanutgb_save_file(appData->gb, appData->savePath);
+}
+
+/**
+ * Builds the .sav path for the given ROM path, by replacing its extension.
+ */
+void pntr_peanutgb_set_save_path(AppData* appData, const char* romPath) {
+    appData->savePath[0] = '\0';
+    if (romPath == NULL || romPath[0] == '\0' || strlen(romPath) + 5 > sizeof(appData->savePath)) {
+        return;
+    }
+
+    strcpy(appData->savePath, romPath);
+    char* extension = strrchr(appData->savePath, '.');
+    char* separator = strrchr(appData->savePath, '/');
+    char* backslash = strrchr(appData->savePath, '\\');
+    if (backslash != NULL && (separator == NULL || backslash > separator)) {
+        separator = backslash;
+    }
+    if (extension != NULL && (separator == NULL || extension > separator)) {
+        *extension = '\0';
+    }
+    strcat(appData->savePath, ".sav");
+}
+
+bool pntr_peanutgb_load_cart(pntr_app* app, void* fileData, unsigned int size, const char* romPath) {
     if (fileData == NULL) {
         return false;
     }
@@ -27,6 +63,7 @@ bool pntr_peanutgb_load_cart(pntr_app* app, void* fileData, unsigned int size) {
     }
 
     if (appData->gb != NULL) {
+        pntr_peanutgb_save_cart(appData);
         pntr_unload_peanutgb(appData->gb);
         appData->gb = NULL;
     }
@@ -37,6 +74,11 @@ bool pntr_peanutgb_load_cart(pntr_app* app, void* fileData, unsigned int size) {
         pntr_app_log(PNTR_APP_LOG_ERROR, "Failed to load given cart");
         appData->message = "Load cart failed";
         return false;
+    }
+
+    pntr_peanutgb_set_save_path(appData, romPath);
+    if (appData->savePath[0] != '\0') {
+        pntr_peanutgb_load_save_file(appData->gb, appData->savePath);
     }
 
     appData->message = "";
@@ -50,6 +92,8 @@ bool Init(pntr_app* app) {
     if (appData == NULL) {
         return false;
     }
+    memset(appData, 0, sizeof(AppData));
+    appData->message = "";
 
     appData->font = pntr_load_font_default();
     if (appData->font == NULL) {
@@ -61,7 +105,7 @@ bool Init(pntr_app* app) {
     unsigned int size = 0;
     void* fileData = pntr_app_load_arg_file(app, &size);
     if (fileData != NULL) {
-        pntr_peanutgb_load_cart(app, fileData, size);
+        pntr_peanutgb_load_cart(app, fileData, size, app->argFile);
     }
 
     return true;
@@ -118,7 +162,7 @@ void Event(pntr_app* app, pntr_app_event* event) {
         case PNTR_APP_EVENTTYPE_FILE_DROPPED: {
             unsigned int size = 0;
             void* fileData = pntr_load_file(event->fileDropped, &size);
-            pntr_peanutgb_load_cart(app, fileData, size);
+            pntr_peanutgb_load_cart(app, fileData, size, event->fileDropped);
             return;
         }
         default:
@@ -131,6 +175,7 @@ void Event(pntr_app* app, pntr_app_event* event) {
 
 void Close(pntr_app* app) {
     AppData* appData = (AppData*)pntr_app_userdata(app);
+    pntr_peanutgb_save_cart(appData);
     pntr_unload_peanutgb(appData->gb);
     pntr_unload_font(appData->font);
     pntr_unload_memory(appData);
