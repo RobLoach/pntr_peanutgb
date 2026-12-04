@@ -49,11 +49,12 @@ struct gb_s;
 PNTR_PEANUTGB_API struct gb_s* pntr_load_peanutgb(const char* fileName);
 
 /**
- * Takes ownership of the data.
+ * Loads a game from the given ROM data. Takes ownership of the data, even when loading fails.
  *
  * @param data The rom data.
+ * @param size The size of the rom data, in bytes.
  */
-PNTR_PEANUTGB_API struct gb_s* pntr_load_peanutgb_from_memory(const void* data);
+PNTR_PEANUTGB_API struct gb_s* pntr_load_peanutgb_from_memory(void* data, unsigned int size);
 PNTR_PEANUTGB_API void pntr_unload_peanutgb(struct gb_s* gb);
 
 /**
@@ -98,9 +99,11 @@ extern "C" {
 typedef struct pntr_peanutgb_priv {
 	/* Pointer to allocated memory holding GB file. */
 	uint8_t *rom;
+	size_t romSize;
 
 	/* Pointer to allocated memory holding save file. */
 	uint8_t *cart_ram;
+	size_t cartRamSize;
 
 	/* Frame buffer */
 	pntr_image* fb;
@@ -133,6 +136,9 @@ PNTR_PEANUTGB_API void pntr_peanutgb_set_palette(struct gb_s* gb, pntr_color col
  */
 uint8_t pntr_peanutgb_rom_read(struct gb_s *gb, const uint_fast32_t addr) {
 	const pntr_peanutgb_priv* const p = gb->direct.priv;
+	if (addr >= p->romSize) {
+		return 0xFF;
+	}
 	return p->rom[addr];
 }
 
@@ -141,6 +147,9 @@ uint8_t pntr_peanutgb_rom_read(struct gb_s *gb, const uint_fast32_t addr) {
  */
 uint8_t pntr_peanutgb_cart_ram_read(struct gb_s *gb, const uint_fast32_t addr) {
 	const pntr_peanutgb_priv* const p = gb->direct.priv;
+	if (addr >= p->cartRamSize) {
+		return 0xFF;
+	}
 	return p->cart_ram[addr];
 }
 
@@ -149,6 +158,9 @@ uint8_t pntr_peanutgb_cart_ram_read(struct gb_s *gb, const uint_fast32_t addr) {
  */
 void pntr_peanutgb_cart_ram_write(struct gb_s *gb, const uint_fast32_t addr, const uint8_t val) {
 	const pntr_peanutgb_priv* const p = gb->direct.priv;
+	if (addr >= p->cartRamSize) {
+		return;
+	}
 	p->cart_ram[addr] = val;
 }
 
@@ -193,31 +205,48 @@ void pntr_peanutgb_lcd_draw_line(struct gb_s *gb, const uint8_t *pixels, const u
 }
 #endif
 
-struct gb_s* pntr_load_peanutgb(const char* fileName) {
-    unsigned int bytesRead;
-    const void* data = pntr_load_file(fileName, &bytesRead);
-    return pntr_load_peanutgb_from_memory(data);
+PNTR_PEANUTGB_API struct gb_s* pntr_load_peanutgb(const char* fileName) {
+    unsigned int bytesRead = 0;
+    void* data = pntr_load_file(fileName, &bytesRead);
+    return pntr_load_peanutgb_from_memory(data, bytesRead);
 }
 
-PNTR_PEANUTGB_API struct gb_s* pntr_load_peanutgb_from_memory(const void* data) {
+PNTR_PEANUTGB_API struct gb_s* pntr_load_peanutgb_from_memory(void* data, unsigned int size) {
     if (data == NULL) {
+        return NULL;
+    }
+
+    // The cartridge header ends at 0x014F.
+    if (size < 0x150) {
+        pntr_unload_memory(data);
         return NULL;
     }
 
     struct gb_s* gb = pntr_load_memory(sizeof(struct gb_s));
     if (gb == NULL) {
+        pntr_unload_memory(data);
         return NULL;
     }
 
     pntr_peanutgb_priv* priv = pntr_load_memory(sizeof(pntr_peanutgb_priv));
     if (priv == NULL) {
         pntr_unload_memory(gb);
+        pntr_unload_memory(data);
         return NULL;
     }
 
     priv->rom = (uint8_t*)data;
+    priv->romSize = size;
+    priv->cart_ram = NULL;
+    priv->cartRamSize = 0;
     priv->hasError = false;
     priv->fb = pntr_new_image(pntr_peanutgb_width(), pntr_peanutgb_height());
+    if (priv->fb == NULL) {
+        pntr_unload_memory(priv);
+        pntr_unload_memory(gb);
+        pntr_unload_memory(data);
+        return NULL;
+    }
 
     enum gb_init_error_e ret = gb_init(gb,
             &pntr_peanutgb_rom_read,
@@ -227,9 +256,7 @@ PNTR_PEANUTGB_API struct gb_s* pntr_load_peanutgb_from_memory(const void* data) 
 			priv);
 
 	if(ret != GB_INIT_NO_ERROR) {
-        pntr_unload_image(priv->fb);
-        pntr_unload_memory(priv);
-        pntr_unload_memory(gb);
+        pntr_unload_peanutgb(gb);
 		return NULL;
 	}
 
@@ -242,8 +269,15 @@ PNTR_PEANUTGB_API struct gb_s* pntr_load_peanutgb_from_memory(const void* data) 
     );
 
     size_t saveSize = 0;
-    gb_get_save_size_s(gb, &saveSize);
-    priv->cart_ram = pntr_load_memory(saveSize);
+    if (gb_get_save_size_s(gb, &saveSize) == 0 && saveSize > 0) {
+        priv->cart_ram = pntr_load_memory(saveSize);
+        if (priv->cart_ram == NULL) {
+            pntr_unload_peanutgb(gb);
+            return NULL;
+        }
+        memset(priv->cart_ram, 0, saveSize);
+        priv->cartRamSize = saveSize;
+    }
 
     #ifdef ENABLE_LCD
     gb_init_lcd(gb, pntr_peanutgb_lcd_draw_line);

@@ -16,7 +16,7 @@ typedef struct AppData {
     const char* message;
 } AppData;
 
-bool pntr_peanutgb_load_cart(pntr_app* app, void* fileData) {
+bool pntr_peanutgb_load_cart(pntr_app* app, void* fileData, unsigned int size) {
     if (fileData == NULL) {
         return false;
     }
@@ -32,11 +32,10 @@ bool pntr_peanutgb_load_cart(pntr_app* app, void* fileData) {
     }
 
     // Load Peanut-GB
-    appData->gb = pntr_load_peanutgb_from_memory(fileData);
+    appData->gb = pntr_load_peanutgb_from_memory(fileData, size);
     if (appData->gb == NULL) {
         pntr_app_log(PNTR_APP_LOG_ERROR, "Failed to load given cart");
         appData->message = "Load cart failed";
-        pntr_unload_file(fileData);
         return false;
     }
 
@@ -59,9 +58,10 @@ bool Init(pntr_app* app) {
     }
     pntr_app_set_userdata(app, appData);
 
-    void* fileData = pntr_app_load_arg_file(app, NULL);
+    unsigned int size = 0;
+    void* fileData = pntr_app_load_arg_file(app, &size);
     if (fileData != NULL) {
-        pntr_peanutgb_load_cart(app, fileData);
+        pntr_peanutgb_load_cart(app, fileData, size);
     }
 
     return true;
@@ -116,8 +116,9 @@ void Event(pntr_app* app, pntr_app_event* event) {
 
     switch (event->type) {
         case PNTR_APP_EVENTTYPE_FILE_DROPPED: {
-            unsigned int size;
-            pntr_peanutgb_load_cart(app, pntr_load_file(event->fileDropped, &size));
+            unsigned int size = 0;
+            void* fileData = pntr_load_file(event->fileDropped, &size);
+            pntr_peanutgb_load_cart(app, fileData, size);
             return;
         }
         default:
