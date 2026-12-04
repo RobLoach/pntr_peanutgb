@@ -1,5 +1,7 @@
 # pntr_peanutgb
 
+[![Build](https://github.com/RobLoach/pntr_peanutgb/actions/workflows/build.yml/badge.svg)](https://github.com/RobLoach/pntr_peanutgb/actions/workflows/build.yml)
+
 [Peanut-GB](https://github.com/deltabeard/Peanut-GB) Game Boy emulator for [pntr](https://github.com/RobLoach/pntr).
 
 ![Screenshot](screenshot.png)
