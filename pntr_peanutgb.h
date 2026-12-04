@@ -104,7 +104,7 @@ typedef struct pntr_peanutgb_priv {
 
 	/* Frame buffer */
 	pntr_image* fb;
-    enum gb_error_e error;
+    bool hasError;
 
     /* Where to return to when Peanut-GB reports an error. */
     jmp_buf errorJump;
@@ -156,20 +156,24 @@ void pntr_peanutgb_cart_ram_write(struct gb_s *gb, const uint_fast32_t addr, con
  * Records the error and jumps back out of gb_run_frame(), as Peanut-GB expects this to never return.
  */
 void pntr_peanutgb_error(struct gb_s *gb, const enum gb_error_e gb_err, const uint16_t val) {
+	pntr_peanutgb_priv* priv = gb->direct.priv;
+    priv->hasError = true;
+
+    (void)val;
+
+    #ifdef PNTR_APP_API
 	const char* gb_err_str[GB_INVALID_MAX] = {
-		"UNKNOWN",
-		"INVALID OPCODE",
-		"INVALID READ",
-		"INVALID WRITE",
-		"HALT FOREVER"
+		"pntr_peanutgb: Unknown error",
+		"pntr_peanutgb: Invalid opcode",
+		"pntr_peanutgb: Invalid read",
+		"pntr_peanutgb: Invalid write",
+		"pntr_peanutgb: Halt forever"
 	};
 
-	pntr_peanutgb_priv* priv = gb->direct.priv;
-    priv->error = gb_err;
-
-    // TODO: Switch to pntr_log() or something
-	// fprintf(stderr, "Error %d occurred: %s\n. Exiting.\n",
-	// 		gb_err, gb_err_str[gb_err]);
+	pntr_app_log(PNTR_APP_LOG_ERROR, gb_err < GB_INVALID_MAX ? gb_err_str[gb_err] : gb_err_str[GB_UNKNOWN_ERROR]);
+    #else
+    (void)gb_err;
+    #endif
 
     longjmp(priv->errorJump, 1);
 }
@@ -212,7 +216,7 @@ PNTR_PEANUTGB_API struct gb_s* pntr_load_peanutgb_from_memory(const void* data) 
     }
 
     priv->rom = (uint8_t*)data;
-    priv->error = false;
+    priv->hasError = false;
     priv->fb = pntr_new_image(pntr_peanutgb_width(), pntr_peanutgb_height());
 
     enum gb_init_error_e ret = gb_init(gb,
@@ -273,7 +277,7 @@ PNTR_PEANUTGB_API bool pntr_update_peanutgb(struct gb_s* gb) {
     /* Execute CPU cycles until the screen has to be redrawn. */
     pntr_peanutgb_priv* priv = gb->direct.priv;
 
-    if (priv->error > 0) {
+    if (priv->hasError) {
         return false;
     }
 
@@ -281,7 +285,7 @@ PNTR_PEANUTGB_API bool pntr_update_peanutgb(struct gb_s* gb) {
         gb_run_frame(gb);
     }
 
-    if (priv->error > 0) {
+    if (priv->hasError) {
         return false;
     }
 
@@ -305,6 +309,15 @@ PNTR_PEANUTGB_API void pntr_unload_peanutgb(struct gb_s* gb) {
 }
 
 #ifdef PNTR_APP_API
+/**
+ * Restarts the game, clearing any previous error.
+ */
+static void pntr_peanutgb_reset(struct gb_s* gb) {
+    pntr_peanutgb_priv* priv = gb->direct.priv;
+    priv->hasError = false;
+    gb_reset(gb);
+}
+
 PNTR_PEANUTGB_API void pntr_peanutgb_event(struct gb_s* gb, pntr_app_event* event) {
     if (gb == NULL || event == NULL) {
         return;
