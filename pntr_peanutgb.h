@@ -105,7 +105,6 @@ typedef struct pntr_peanutgb_priv {
 	/* Frame buffer */
 	pntr_image* fb;
     enum gb_error_e error;
-    int tickCounter;
 
     /* Where to return to when Peanut-GB reports an error. */
     jmp_buf errorJump;
@@ -179,7 +178,7 @@ void pntr_peanutgb_error(struct gb_s *gb, const enum gb_error_e gb_err, const ui
 /**
  * Draws scanline into framebuffer.
  */
-void pntr_peanutgb_lcd_draw_line(struct gb_s *gb, const uint8_t pixels[160], const uint_least8_t line) {
+void pntr_peanutgb_lcd_draw_line(struct gb_s *gb, const uint8_t *pixels, const uint_fast8_t line) {
 	pntr_peanutgb_priv* priv = gb->direct.priv;
 
     int posY = line;
@@ -214,7 +213,6 @@ PNTR_PEANUTGB_API struct gb_s* pntr_load_peanutgb_from_memory(const void* data) 
 
     priv->rom = (uint8_t*)data;
     priv->error = false;
-    priv->tickCounter = 0;
     priv->fb = pntr_new_image(pntr_peanutgb_width(), pntr_peanutgb_height());
 
     enum gb_init_error_e ret = gb_init(gb,
@@ -239,7 +237,9 @@ PNTR_PEANUTGB_API struct gb_s* pntr_load_peanutgb_from_memory(const void* data) 
         pntr_get_color(0x081820FF)
     );
 
-    priv->cart_ram = pntr_load_memory(gb_get_save_size(gb));
+    size_t saveSize = 0;
+    gb_get_save_size_s(gb, &saveSize);
+    priv->cart_ram = pntr_load_memory(saveSize);
 
     #ifdef ENABLE_LCD
     gb_init_lcd(gb, pntr_peanutgb_lcd_draw_line);
@@ -262,7 +262,7 @@ PNTR_PEANUTGB_API pntr_image* pntr_peanutgb_image(struct gb_s* gb) {
 }
 
 PNTR_PEANUTGB_API void pntr_draw_peanutgb_scaled(pntr_image* dst, struct gb_s* gb, int posX, int posY, float scaleX, float scaleY, float offsetX, float offsetY, pntr_filter filter) {
-    pntr_draw_image_scaled(dst, pntr_peanutgb_image(gb), posX, posY, scaleX, scaleY, offsetX, offsetY, filter);
+    pntr_draw_image_scaled(dst, pntr_peanutgb_image(gb), posX, posY, scaleX, scaleY, offsetX, offsetY, filter, PNTR_WHITE);
 }
 
 PNTR_PEANUTGB_API bool pntr_update_peanutgb(struct gb_s* gb) {
@@ -279,12 +279,6 @@ PNTR_PEANUTGB_API bool pntr_update_peanutgb(struct gb_s* gb) {
 
     if (setjmp(priv->errorJump) == 0) {
         gb_run_frame(gb);
-    }
-
-    // RTC Timer
-    if (priv->tickCounter++ > 60) {
-        gb_tick_rtc(gb);
-        priv->tickCounter = 0;
     }
 
     if (priv->error > 0) {

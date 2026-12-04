@@ -19,15 +19,17 @@ void pntr_peanutgb_event(struct gb_s* gb, pntr_app_event* event);
 ## Build
 
 ```
-cmake -B build -DSDL=true -DRAYLIB=true -DLIBRETRO=true -DCLI=true
+cmake -B build
 cmake --build build
 ```
+
+Each target can be toggled with `PNTR_PEANUTGB_BUILD_SDL`, `PNTR_PEANUTGB_BUILD_RAYLIB`, `PNTR_PEANUTGB_BUILD_RGFW`, `PNTR_PEANUTGB_BUILD_CLI`, `PNTR_PEANUTGB_BUILD_LIBRETRO` and `PNTR_PEANUTGB_BUILD_WEB`.
 
 ## Web
 
 ```
-emcmake cmake .. -DWEB=true -DRAYLIB=false
-emmake make
+emcmake cmake -B build -DPNTR_PEANUTGB_BUILD_RAYLIB=OFF
+cmake --build build
 ```
 
 
