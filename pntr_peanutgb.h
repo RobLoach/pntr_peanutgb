@@ -388,7 +388,9 @@ PNTR_PEANUTGB_API void pntr_peanutgb_event(struct gb_s* gb, pntr_app_event* even
                     gb->direct.joypad_bits.left = event->type != PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_DOWN;
                     break;
                 case PNTR_APP_GAMEPAD_BUTTON_MENU:
-                    gb_reset(gb);
+                    if (event->type == PNTR_APP_EVENTTYPE_GAMEPAD_BUTTON_UP) {
+                        pntr_peanutgb_reset(gb);
+                    }
                     break;
                 case PNTR_APP_GAMEPAD_BUTTON_UNKNOWN:
                 default:
@@ -430,7 +432,7 @@ PNTR_PEANUTGB_API void pntr_peanutgb_event(struct gb_s* gb, pntr_app_event* even
                     break;
                 case PNTR_APP_KEY_R:
                     if (event->type == PNTR_APP_EVENTTYPE_KEY_UP) {
-                        gb_reset(gb);
+                        pntr_peanutgb_reset(gb);
                     }
                     break;
                 default:
