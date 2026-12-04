@@ -40,10 +40,30 @@ void* pntr_peanutgb_save_data(struct gb_s* gb, unsigned int* size);
 bool pntr_peanutgb_load_save_data(struct gb_s* gb, const void* data, unsigned int size);
 bool pntr_peanutgb_save_file(struct gb_s* gb, const char* fileName);
 bool pntr_peanutgb_load_save_file(struct gb_s* gb, const char* fileName);
+const int16_t* pntr_peanutgb_audio(struct gb_s* gb, int* frameCount);
+int pntr_peanutgb_audio_sample_rate(void);
 void pntr_peanutgb_event(struct gb_s* gb, pntr_app_event* event);
 ```
 
 `pntr_load_peanutgb_from_memory()` takes ownership of the ROM data, even when loading fails. `pntr_peanutgb_event()` is available when [pntr_app](https://github.com/RobLoach/pntr_app) is included first.
+
+## Sound
+
+Sound is opt-in. Define `PNTR_PEANUTGB_ENABLE_SOUND` before the implementation to emulate it with [minigb_apu](https://github.com/deltabeard/Peanut-GB/tree/master/examples/sdl2/minigb_apu):
+
+``` c
+#define PNTR_PEANUTGB_ENABLE_SOUND
+#define PNTR_PEANUTGB_IMPLEMENTATION
+#include "pntr_peanutgb.h"
+
+pntr_update_peanutgb(gb);
+
+int frameCount;
+const int16_t* samples = pntr_peanutgb_audio(gb, &frameCount);
+// Play frameCount interleaved stereo samples at pntr_peanutgb_audio_sample_rate()...
+```
+
+Without it, `pntr_peanutgb_audio()` returns `NULL`, and `pntr_peanutgb_audio_sample_rate()` returns `0`.
 
 ## Controls
 
@@ -85,3 +105,5 @@ cmake --build build
 ## License
 
 [MIT](LICENSE)
+
+When sound is enabled, this includes [minigb_apu](Peanut-GB/examples/sdl2/minigb_apu/LICENSE), which is MIT licensed, Copyright (c) 2017 Alex Baines and Copyright (c) 2019 Mahyar Koshkouei.

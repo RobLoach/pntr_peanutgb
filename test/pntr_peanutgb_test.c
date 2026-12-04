@@ -39,6 +39,44 @@ static const uint8_t writeCartRam[] = {
     0x3E, 0x42, 0xEA, 0x00, 0xA0, // Write 0x42 to 0xA000
     0x18, 0xFE
 };
+static const uint8_t playSound[] = {
+    0x3E, 0x80, 0xE0, 0x26, // NR52: Sound on
+    0x3E, 0x77, 0xE0, 0x24, // NR50: Full volume
+    0x3E, 0xFF, 0xE0, 0x25, // NR51: All channels to both sides
+    0x3E, 0x80, 0xE0, 0x16, // NR21: 50% duty
+    0x3E, 0xF0, 0xE0, 0x17, // NR22: Max volume
+    0x3E, 0x00, 0xE0, 0x18, // NR23: Frequency low
+    0x3E, 0x87, 0xE0, 0x19, // NR24: Trigger, frequency high
+    0x18, 0xFE
+};
+
+#ifdef PNTR_PEANUTGB_ENABLE_SOUND
+/**
+ * Runs a few frames of the given ROM, and returns whether the audio samples vary.
+ */
+static bool audio_varies(const uint8_t* program, size_t programSize) {
+    struct gb_s* gb = pntr_load_peanutgb_from_memory(make_rom(0x8000, program, programSize, 0x00, 0x00), 0x8000);
+    assert(gb != NULL);
+    for (int i = 0; i < 5; i++) {
+        assert(pntr_update_peanutgb(gb));
+    }
+
+    int frameCount = 0;
+    const int16_t* samples = pntr_peanutgb_audio(gb, &frameCount);
+    assert(samples != NULL);
+    assert(frameCount == (int)AUDIO_SAMPLES);
+
+    bool varies = false;
+    for (int i = 1; i < frameCount * 2; i++) {
+        if (samples[i] != samples[0]) {
+            varies = true;
+        }
+    }
+
+    pntr_unload_peanutgb(gb);
+    return varies;
+}
+#endif
 
 int main(void) {
     struct gb_s* gb;
@@ -93,6 +131,26 @@ int main(void) {
     assert(!pntr_peanutgb_load_save_file(gb, "pntr_peanutgb_missing.sav"));
     pntr_unload_peanutgb(gb);
     remove(saveFile);
+
+    // Sound
+    #ifdef PNTR_PEANUTGB_ENABLE_SOUND
+    assert(sizeof(((pntr_peanutgb_priv*)NULL)->audio) == AUDIO_SAMPLES_TOTAL * sizeof(int16_t));
+    assert(pntr_peanutgb_audio_sample_rate() == AUDIO_SAMPLE_RATE);
+    int frameCount = -1;
+    assert(pntr_peanutgb_audio(NULL, &frameCount) == NULL);
+    assert(frameCount == 0);
+    assert(audio_varies(playSound, sizeof(playSound)));
+    assert(!audio_varies(loop, sizeof(loop)));
+    #else
+    int frameCount = -1;
+    gb = pntr_load_peanutgb_from_memory(make_rom(0x8000, playSound, sizeof(playSound), 0x00, 0x00), 0x8000);
+    assert(gb != NULL);
+    assert(pntr_update_peanutgb(gb));
+    assert(pntr_peanutgb_audio(gb, &frameCount) == NULL);
+    assert(frameCount == 0);
+    assert(pntr_peanutgb_audio_sample_rate() == 0);
+    pntr_unload_peanutgb(gb);
+    #endif
 
     printf("pntr_peanutgb_test: Passed\n");
     return 0;
